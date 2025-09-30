@@ -1,0 +1,650 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MakeupVibes - Galería de Looks de Maquillaje</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/swiper/swiper-bundle.min.css" />
+  <script src="https://unpkg.com/swiper/swiper-bundle.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <style>
+    /* Animaciones suaves para el acordeón */
+    details > div {
+      transition: all 0.3s ease-in-out;
+      max-height: 0;
+      overflow: hidden;
+    }
+    details[open] > div {
+      max-height: 500px; /* Ajustar según contenido */
+    }
+    /* Estilo para tooltips */
+    .tooltip {
+      position: relative;
+    }
+    .tooltip .tooltip-text {
+      visibility: hidden;
+      width: 200px;
+      background-color: #1e40af;
+      color: white;
+      text-align: center;
+      border-radius: 6px;
+      padding: 8px;
+      position: absolute;
+      z-index: 10;
+      bottom: 125%;
+      left: 50%;
+      transform: translateX(-50%);
+      opacity: 0;
+      transition: opacity 0.3s;
+    }
+    .tooltip:hover .tooltip-text {
+      visibility: visible;
+      opacity: 1;
+    }
+  </style>
+</head>
+<body class="bg-blue-100 text-gray-800 font-sans">
+  <header class="bg-blue-200 py-6 text-center">
+    <h1 class="text-4xl font-bold text-blue-700">MakeupVibes</h1>
+    <p class="mt-2 text-lg text-blue-600">Explora y crea tu look de maquillaje perfecto</p>
+  </header>
+
+  <main class="max-w-6xl mx-auto p-6">
+    <section id="filters" class="mb-6">
+      <h2 class="text-2xl font-semibold text-blue-700 mb-4">Filtra tu Look</h2>
+      <div class="flex flex-wrap gap-4">
+        <select id="styleFilter" class="p-2 border border-blue-200 rounded">
+          <option value="all">Todos los Estilos</option>
+          <option value="natural">Natural</option>
+          <option value="glam">Glam</option>
+          <option value="artístico">Artístico</option>
+        </select>
+        <select id="occasionFilter" class="p-2 border border-blue-200 rounded">
+          <option value="all">Todas las Ocasiones</option>
+          <option value="diaria">Diaria</option>
+          <option value="boda">Boda</option>
+          <option value="fiesta">Fiesta</option>
+        </select>
+        <select id="colorFilter" class="p-2 border border-blue-200 rounded">
+          <option value="all">Todos los Colores</option>
+          <option value="neutros">Neutros</option>
+          <option value="vibrantes">Vibrantes</option>
+          <option value="pasteles">Pasteles</option>
+        </select>
+      </div>
+    </section>
+
+    <section id="gallery" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+      <!-- Las tarjetas se generarán dinámicamente con JS -->
+    </section>
+
+    <section id="tutorial" class="hidden mt-6 bg-white shadow-lg rounded-lg p-6">
+      <h2 id="tutorialTitle" class="text-2xl font-semibold text-blue-700 mb-4"></h2>
+      <div id="steps" class="space-y-2"></div>
+      <h3 class="text-xl font-semibold text-blue-700 mt-6">Productos Recomendados</h3>
+      <ul id="products" class="list-disc pl-5"></ul>
+      <button id="downloadPDF" class="mt-4 bg-blue-400 text-white py-2 px-4 rounded hover:bg-blue-500">Descargar Tutorial como PDF</button>
+      <button id="backToGallery" class="mt-4 ml-4 bg-blue-400 text-white py-2 px-4 rounded hover:bg-blue-500">Volver a la Galería</button>
+    </section>
+  </main>
+
+  <footer class="bg-blue-200 py-4 text-center text-blue-700">
+    <p>&copy; 2025 MakeupVibes. Todos los derechos reservados.</p>
+  </footer>
+
+  <script>
+    const looks = [
+      { 
+        id: 1, 
+        style: 'natural', 
+        occasion: 'diaria', 
+        color: 'neutros', 
+        title: 'Look Natural Diario', 
+        image: 'images/look1.jpg', 
+        steps: [
+          { 
+            title: 'Paso 1: Preparación de la Piel', 
+            description: 'Comienza limpiando tu rostro con un limpiador suave para eliminar impurezas. Aplica una crema hidratante ligera en todo el rostro, masajeando con movimientos circulares desde el centro hacia las sienes para activar la circulación. Espera 1-2 minutos para que se absorba completamente. Usa el Essence Pure Nude Sunlighter como primer para un acabado luminoso y natural, aplicando una pequeña cantidad con los dedos en zonas clave como mejillas y frente.', 
+            images: ['images/steps/step1_look1.jpg', 'images/steps/step1_look1_alt.jpg']
+          },
+          { 
+            title: 'Paso 2: Base Ligera', 
+            description: 'Elige una base con cobertura media para unificar el tono sin sobrecargar la piel. Toma una pequeña cantidad de Maybelline Fit Me Matte + Poreless Foundation con una esponja húmeda y aplica desde el centro del rostro hacia los bordes, difuminando bien en el cuello para evitar líneas. Usa toquecitos suaves para un acabado aireado y natural, ideal para el día a día.', 
+            images: ['images/steps/step2_look1.jpg', 'images/steps/step2_look1_alt.jpg']
+          },
+          { 
+            title: 'Paso 3: Corrección', 
+            description: 'Identifica áreas como ojeras o rojeces. Aplica el Essence Stay All Day 16h Concealer directamente con el aplicador en forma de triángulo bajo los ojos y puntos en imperfecciones. Difumina con la esponja en movimientos de rebote para un efecto seamless. Sella con un polvo translúcido ligero para que dure todo el día sin acumularse.', 
+            images: ['images/steps/step3_look1.jpg', 'images/steps/step3_look1_alt.jpg']
+          },
+          { 
+            title: 'Paso 4: Ojos', 
+            description: 'Para una mirada fresca, aplica una sombra neutra beige en el párpado móvil con un pincel suave, difuminando hacia las sienes. Luego, usa la Maybelline Lash Sensational Sky High Mascara en tono marrón: coloca la cepillo en la raíz de las pestañas superiores y zigzaguea hacia las puntas para alargar sin apelmazar. Evita las pestañas inferiores para mantener la naturalidad.', 
+            images: ['images/steps/step4_look1.jpg', 'images/steps/step4_look1_alt.jpg']
+          },
+          { 
+            title: 'Paso 5: Labios y Mejillas', 
+            description: 'Sonríe para localizar los pómulos y aplica un rubor en crema con los dedos, difuminando hacia las orejas para un rubor natural. Para los labios, usa el Essence Juicy Bomb Shiny Lipgloss en tono nude: rellena desde el centro hacia los bordes con el aplicador para un brillo jugoso y duradero. Termina con un toque de iluminador en el arco de cupido para resaltar.', 
+            images: ['images/steps/step5_look1.jpg', 'images/steps/step5_look1_alt.jpg']
+          }
+        ], 
+        products: [
+          { name: 'Essence Pure Nude Sunlighter (Primer)', tooltip: 'Primer iluminador para un glow natural, ideal para pieles mixtas.' },
+          { name: 'Maybelline Fit Me Matte + Poreless Foundation (Base)', tooltip: 'Base de cobertura media, perfecta para un acabado mate y duradero.' },
+          { name: 'Essence Stay All Day 16h Concealer (Corrector)', tooltip: 'Corrector de larga duración, cubre ojeras e imperfecciones sin apelmazar.' },
+          { name: 'Maybelline Lash Sensational Sky High Mascara (Brown) (Máscara)', tooltip: 'Máscara marrón para pestañas largas y definidas, look natural.' },
+          { name: 'Essence Juicy Bomb Shiny Lipgloss (Nude) (Gloss)', tooltip: 'Gloss nude brillante, hidrata y da volumen sutil.' }
+        ]
+      },
+      { 
+        id: 2, 
+        style: 'glam', 
+        occasion: 'boda', 
+        color: 'vibrantes', 
+        title: 'Look Glam de Boda', 
+        image: 'images/look2.jpg', 
+        steps: [
+          { 
+            title: 'Paso 1: Preparación', 
+            description: 'Limpia e hidrata tu piel con una crema nutritiva, enfocándote en el contorno de ojos para evitar líneas. Aplica el Maybelline Super Stay Skin Tint como primer hidratante: extiéndelo con los dedos en todo el rostro, masajeando hacia arriba para un glow duradero. Espera 2 minutos y sella con polvos sueltos para una base suave que resista el día entero.', 
+            images: ['images/steps/step1_look2.jpg', 'images/steps/step1_look2_alt.jpg']
+          },
+          { 
+            title: 'Paso 2: Base', 
+            description: 'Para una cobertura impecable, elige una base de larga duración. Toma la Essence Glow Serum Primer y mézclala con tu base habitual, aplicando con una brocha densa desde la frente hacia las mejillas en movimientos circulares. Difumina en el cuello y orejas para un acabado uniforme y radiante, perfecto para fotos de boda.', 
+            images: ['images/steps/step2_look2.jpg', 'images/steps/step2_look2_alt.jpg']
+          },
+          { 
+            title: 'Paso 3: Contorno e Iluminador', 
+            description: 'Define los contornos con el Maybelline Fit Me Contour Kit: aplica el tono bronceador bajo los pómulos y en los lados de la nariz con un pincel angular, difuminando hacia arriba. Luego, coloca el iluminador en los pómulos altos, puente de la nariz y arco de cupido con un pincel de abanico para un efecto esculpido y luminoso sin exceso.', 
+            images: ['images/steps/step3_look2.jpg', 'images/steps/step3_look2_alt.jpg']
+          },
+          { 
+            title: 'Paso 4: Ojos', 
+            description: 'Crea profundidad con la Essence Eyeshadow Palette (Golden Vibes): aplica el tono dorado en el párpado móvil con un pincel plano, difuminando el marrón en el hueco del ojo. Traza un delineador alado con el Maybelline Tattoo Studio Ink Pen, empezando del centro hacia afuera. Finaliza con múltiples capas de máscara waterproof para pestañas voluminosas.', 
+            images: ['images/steps/step4_look2.jpg', 'images/steps/step4_look2_alt.jpg']
+          },
+          { 
+            title: 'Paso 5: Labios', 
+            description: 'Perfila los labios con un lápiz nude y rellena con el Maybelline Super Stay Vinyl Ink Lipstick en tono peachy: aplica desde el centro, presionando ligeramente para un acabado vinílico brillante. Difumina los bordes con un pincel para un efecto suave y elegante. Sella con un spray fijador para que dure durante el banquete.', 
+            images: ['images/steps/step5_look2.jpg', 'images/steps/step5_look2_alt.jpg']
+          }
+        ], 
+        products: [
+          { name: 'Maybelline Super Stay Skin Tint (Primer/Base)', tooltip: 'Base hidratante con acabado luminoso, ideal para eventos largos.' },
+          { name: 'Essence Glow Serum Primer (Primer)', tooltip: 'Primer con glow que prepara la piel para un maquillaje radiante.' },
+          { name: 'Maybelline Fit Me Contour Kit (Contorno)', tooltip: 'Kit de contorno e iluminador para esculpir el rostro.' },
+          { name: 'Essence Eyeshadow Palette (Golden Vibes) (Sombras)', tooltip: 'Paleta de sombras doradas para un look glamuroso.' },
+          { name: 'Maybelline Super Stay Vinyl Ink Lipstick (Peachy) (Labial)', tooltip: 'Labial vinílico de larga duración, ideal para bodas.' }
+        ]
+      },
+      { 
+        id: 3, 
+        style: 'artístico', 
+        occasion: 'fiesta', 
+        color: 'pasteles', 
+        title: 'Look Artístico de Fiesta', 
+        image: 'images/look3.jpg', 
+        steps: [
+          { 
+            title: 'Paso 1: Preparación', 
+            description: 'Exfolia suavemente tu piel y aplica un tónico refrescante. Usa el Essence Glow Serum Primer como base iluminadora: extiéndelo con una esponja en todo el rostro para un canvas glowy, enfocándote en las zonas altas para resaltar bajo luces de fiesta. Deja actuar 1 minuto antes de continuar.', 
+            images: ['images/steps/step1_look3.jpg', 'images/steps/step1_look3_alt.jpg']
+          },
+          { 
+            title: 'Paso 2: Base', 
+            description: 'Para un acabado luminoso, aplica la Maybelline Fit Me Dewy + Smooth Foundation con una brocha húmeda: empieza en el centro del rostro y difumina hacia afuera en capas finas, construyendo cobertura donde necesites. Sella con polvos solo en la zona T para mantener el brillo sin grasa.', 
+            images: ['images/steps/step2_look3.jpg', 'images/steps/step2_look3_alt.jpg']
+          },
+          { 
+            title: 'Paso 3: Ojos', 
+            description: 'Juega con colores: aplica la Essence Crystal Power Eyeshadow Palette en tonos pastel lila en el párpado móvil con los dedos para adherencia, difuminando azul claro en el hueco. Añade glitter en el centro con un pincel seco para un toque festivo. Riza las pestañas antes de la máscara.', 
+            images: ['images/steps/step3_look3.jpg', 'images/steps/step3_look3_alt.jpg']
+          },
+          { 
+            title: 'Paso 4: Delineado Gráfico', 
+            description: 'Dibuja líneas audaces con el Maybelline Hyper Easy Liquid Eyeliner: empieza con una línea fina en el párpado superior, extendiendo en forma gráfica (como alas o puntos) hacia afuera. Usa un tono vibrante para el look artístico, difuminando ligeramente los bordes con un cotonete para un efecto difuso y moderno.', 
+            images: ['images/steps/step4_look3.jpg', 'images/steps/step4_look3_alt.jpg']
+          },
+          { 
+            title: 'Paso 5: Labios', 
+            description: 'Rellena con el Essence Shine Shine Shine Lipgloss en tono pastel pop: aplica directamente del tubo desde el arco de cupido hacia los bordes, presionando labios para distribuir uniformemente. Añade un toque de gloss en el centro para volumen. Complementa con rubor pastel en mejillas para cohesión.', 
+            images: ['images/steps/step5_look3.jpg', 'images/steps/step5_look3_alt.jpg']
+          }
+        ], 
+        products: [
+          { name: 'Essence Glow Serum Primer (Primer)', tooltip: 'Primer iluminador para un acabado brillante, ideal para fiestas.' },
+          { name: 'Maybelline Fit Me Dewy + Smooth Foundation (Base)', tooltip: 'Base luminosa para un look radiante en eventos nocturnos.' },
+          { name: 'Essence Crystal Power Eyeshadow Palette (Sombras)', tooltip: 'Paleta de sombras pasteles para looks artísticos y vibrantes.' },
+          { name: 'Maybelline Hyper Easy Liquid Eyeliner (Delineador)', tooltip: 'Delineador líquido preciso para líneas gráficas audaces.' },
+          { name: 'Essence Shine Shine Shine Lipgloss (Pastel Pop) (Gloss)', tooltip: 'Gloss brillante en tonos pastel, perfecto para un look festivo.' }
+        ]
+      },
+      { 
+        id: 4, 
+        style: 'glam', 
+        occasion: 'diaria', 
+        color: 'neutros', 
+        title: 'Look Glam Diario', 
+        image: 'images/look4.jpg', 
+        steps: [
+          { 
+            title: 'Paso 1: Preparación de la Piel', 
+            description: 'Limpia tu rostro con un limpiador gentil y aplica una crema hidratante con SPF para protección diaria. Usa el Essence Glow Serum Primer como base matificante: extiéndelo uniformemente con los dedos para un canvas suave que controle el brillo durante el día. Espera 1 minuto para absorber.', 
+            images: ['images/steps/step1_look4.jpg', 'images/steps/step1_look4_alt.jpg']
+          },
+          { 
+            title: 'Paso 2: Base', 
+            description: 'Aplica la Maybelline Fit Me Matte + Poreless Foundation con una esponja en movimientos circulares desde el centro hacia afuera, logrando cobertura media que dure todo el día sin retoques. Difumina bien en la mandíbula para un acabado profesional y natural.', 
+            images: ['images/steps/step2_look4.jpg', 'images/steps/step2_look4_alt.jpg']
+          },
+          { 
+            title: 'Paso 3: Contorno e Iluminador', 
+            description: 'Usa el Maybelline Fit Me Contour Kit para esculpir sutilmente: aplica el bronzer en los pómulos inferiores y sien con un pincel angular, difuminando hacia arriba. Añade iluminador Essence en el puente de la nariz y arco de cupido para un glow elegante sin exagerar.', 
+            images: ['images/steps/step3_look4.jpg', 'images/steps/step3_look4_alt.jpg']
+          },
+          { 
+            title: 'Paso 4: Ojos', 
+            description: 'Aplica sombras neutras con la Essence Eyeshadow Palette (Nude Vibes): tono taupe en el párpado y difumina gris en el hueco para profundidad. Traza un delineador fino con Maybelline Tattoo Studio Ink Pen y finaliza con una capa de Lash Sensational Sky High Mascara para pestañas definidas.', 
+            images: ['images/steps/step4_look4.jpg', 'images/steps/step4_look4_alt.jpg']
+          },
+          { 
+            title: 'Paso 5: Labios', 
+            description: 'Elige un labial mate nude del Maybelline Super Stay Matte Ink: aplica desde el centro, borrando bordes si es necesario para precisión. Añade un toque de gloss Essence en el centro para volumen sutil, manteniendo el look glam pero wearable para el día.', 
+            images: ['images/steps/step5_look4.jpg', 'images/steps/step5_look4_alt.jpg']
+          }
+        ], 
+        products: [
+          { name: 'Essence Glow Serum Primer (Primer)', tooltip: 'Primer matificante para un look diario suave y duradero.' },
+          { name: 'Maybelline Fit Me Matte + Poreless Foundation (Base)', tooltip: 'Base mate ideal para un acabado profesional diario.' },
+          { name: 'Maybelline Fit Me Contour Kit (Contorno)', tooltip: 'Kit de contorno para un look esculpido y elegante.' },
+          { name: 'Essence Eyeshadow Palette (Nude Vibes) (Sombras)', tooltip: 'Sombras neutras para un look glam diario.' },
+          { name: 'Maybelline Super Stay Matte Ink (Nude) (Labial)', tooltip: 'Labial mate nude de larga duración, perfecto para el día.' }
+        ]
+      },
+      { 
+        id: 5, 
+        style: 'natural', 
+        occasion: 'boda', 
+        color: 'pasteles', 
+        title: 'Look Natural de Boda', 
+        image: 'images/look5.jpg', 
+        steps: [
+          { 
+            title: 'Paso 1: Preparación', 
+            description: 'Prepara la piel con un limpiador suave y sérum hidratante. Aplica el Essence Pure Nude Sunlighter para un glow romántico: masajea en mejillas y frente con movimientos ascendentes para resaltar la luz natural en la ceremonia.', 
+            images: ['images/steps/step1_look5.jpg', 'images/steps/step1_look5_alt.jpg']
+          },
+          { 
+            title: 'Paso 2: Base Ligera', 
+            description: 'Usa Maybelline Fit Me Dewy + Smooth Foundation para un acabado etéreo: aplica con brocha suave en capas finas, difuminando en cuello para unificar. Ideal para fotos con luz suave de boda.', 
+            images: ['images/steps/step2_look5.jpg', 'images/steps/step2_look5_alt.jpg']
+          },
+          { 
+            title: 'Paso 3: Corrección', 
+            description: 'Corrige con Essence Stay All Day 16h Concealer en tonos pastel: aplica en ojeras con toquecitos y sella con polvo translúcido para frescura duradera durante el evento.', 
+            images: ['images/steps/step3_look5.jpg', 'images/steps/step3_look5_alt.jpg']
+          },
+          { 
+            title: 'Paso 4: Ojos', 
+            description: 'Sombras pastel con Essence Crystal Power Palette: lila suave en párpado, difuminando rosa en hueco. Añade máscara Maybelline Sky High en negro suave para pestañas naturales y románticas.', 
+            images: ['images/steps/step4_look5.jpg', 'images/steps/step4_look5_alt.jpg']
+          },
+          { 
+            title: 'Paso 5: Labios y Mejillas', 
+            description: 'Rubor pastel en crema en pómulos con dedos para rubor sonrojado. Labios con Essence Juicy Bomb Gloss en rosa claro: rellena para brillo sutil que complemente el vestido de novia.', 
+            images: ['images/steps/step5_look5.jpg', 'images/steps/step5_look5_alt.jpg']
+          }
+        ], 
+        products: [
+          { name: 'Essence Pure Nude Sunlighter (Primer)', tooltip: 'Primer iluminador para un glow romántico en bodas.' },
+          { name: 'Maybelline Fit Me Dewy + Smooth Foundation (Base)', tooltip: 'Base luminosa para un acabado etéreo en eventos.' },
+          { name: 'Essence Stay All Day 16h Concealer (Pastel) (Corrector)', tooltip: 'Corrector pastel para un look fresco y natural.' },
+          { name: 'Essence Crystal Power Palette (Sombras)', tooltip: 'Sombras pasteles para un toque romántico y suave.' },
+          { name: 'Essence Juicy Bomb Gloss (Rosa Claro) (Gloss)', tooltip: 'Gloss rosa claro para un brillo natural y elegante.' }
+        ]
+      },
+      { 
+        id: 6, 
+        style: 'artístico', 
+        occasion: 'diaria', 
+        color: 'vibrantes', 
+        title: 'Look Artístico Diario', 
+        image: 'images/look6.jpg', 
+        steps: [
+          { 
+            title: 'Paso 1: Preparación', 
+            description: 'Limpia y exfolia ligeramente. Usa Maybelline Super Stay Skin Tint para base vibrante: extiende con esponja para canvas audaz que resista el día sin desvanecerse.', 
+            images: ['images/steps/step1_look6.jpg', 'images/steps/step1_look6_alt.jpg']
+          },
+          { 
+            title: 'Paso 2: Base', 
+            description: 'Aplica Essence Glow Serum Primer mezclado con base: brocha para cobertura media, enfocando en áreas para arte gráfico diario sin sobrecargar.', 
+            images: ['images/steps/step2_look6.jpg', 'images/steps/step2_look6_alt.jpg']
+          },
+          { 
+            title: 'Paso 3: Ojos', 
+            description: 'Sombras vibrantes con Maybelline Nudes of New York Palette: rojo en párpado exterior, difuminando naranja. Glitter Essence para toque artístico casual.', 
+            images: ['images/steps/step3_look6.jpg', 'images/steps/step3_look6_alt.jpg']
+          },
+          { 
+            title: 'Paso 4: Delineado', 
+            description: 'Delineado gráfico con Essence Liquid Eyeliner en colores: líneas asimétricas para expresión diaria, difuminando con cotonete para suavidad.', 
+            images: ['images/steps/step4_look6.jpg', 'images/steps/step4_look6_alt.jpg']
+          },
+          { 
+            title: 'Paso 5: Labios', 
+            description: 'Labial vibrante Maybelline Super Stay Vinyl en coral: aplica preciso para pop de color que dure el día, con gloss en centro para dimensión.', 
+            images: ['images/steps/step5_look6.jpg', 'images/steps/step5_look6_alt.jpg']
+          }
+        ], 
+        products: [
+          { name: 'Maybelline Super Stay Skin Tint (Primer)', tooltip: 'Base vibrante para un look artístico duradero.' },
+          { name: 'Essence Glow Serum Primer (Primer)', tooltip: 'Primer para un canvas brillante y audaz.' },
+          { name: 'Maybelline Nudes of New York Palette (Sombras)', tooltip: 'Paleta vibrante para looks artísticos diarios.' },
+          { name: 'Essence Liquid Eyeliner (Colores) (Delineador)', tooltip: 'Delineador en tonos vibrantes para líneas gráficas.' },
+          { name: 'Maybelline Super Stay Vinyl (Coral) (Labial)', tooltip: 'Labial coral brillante para un pop de color.' }
+        ]
+      },
+      { 
+        id: 7, 
+        style: 'natural', 
+        occasion: 'fiesta', 
+        color: 'vibrantes', 
+        title: 'Look Natural de Fiesta', 
+        image: 'images/look7.jpg', 
+        steps: [
+          { 
+            title: 'Paso 1: Preparación', 
+            description: 'Hidratación profunda con sérum. Essence Pure Nude Sunlighter para glow natural: dedos en zonas altas para brillo sutil bajo luces de fiesta.', 
+            images: ['images/steps/step1_look7.jpg', 'images/steps/step1_look7_alt.jpg']
+          },
+          { 
+            title: 'Paso 2: Base', 
+            description: 'Maybelline Fit Me Dewy Foundation: esponja para acabado jugoso, capas finas para naturalidad que resista baile.', 
+            images: ['images/steps/step2_look7.jpg', 'images/steps/step2_look7_alt.jpg']
+          },
+          { 
+            title: 'Paso 3: Corrección', 
+            description: 'Essence Concealer para spots: triángulo bajo ojos, difumina para seamless en movimiento.', 
+            images: ['images/steps/step3_look7.jpg', 'images/steps/step3_look7_alt.jpg']
+          },
+          { 
+            title: 'Paso 4: Ojos', 
+            description: 'Sombras vibrantes suaves: Maybelline Sky High en pestañas, con liner fino para definición natural.', 
+            images: ['images/steps/step4_look7.jpg', 'images/steps/step4_look7_alt.jpg']
+          },
+          { 
+            title: 'Paso 5: Labios', 
+            description: 'Gloss vibrante Essence Juicy Bomb en rojo: centro para volumen, rubor para flush festivo.', 
+            images: ['images/steps/step5_look7.jpg', 'images/steps/step5_look7_alt.jpg']
+          }
+        ], 
+        products: [
+          { name: 'Essence Pure Nude Sunlighter (Primer)', tooltip: 'Primer iluminador para un glow natural en fiestas.' },
+          { name: 'Maybelline Fit Me Dewy Foundation (Base)', tooltip: 'Base luminosa para un look jugoso y festivo.' },
+          { name: 'Essence Stay All Day Concealer (Corrector)', tooltip: 'Corrector para un acabado fresco en eventos.' },
+          { name: 'Maybelline Lash Sensational Sky High (Máscara)', tooltip: 'Máscara para pestañas definidas y naturales.' },
+          { name: 'Essence Juicy Bomb Gloss (Rojo Vibrante) (Gloss)', tooltip: 'Gloss rojo para un toque vibrante y festivo.' }
+        ]
+      },
+      { 
+        id: 8, 
+        style: 'glam', 
+        occasion: 'fiesta', 
+        color: 'pasteles', 
+        title: 'Look Glam de Fiesta', 
+        image: 'images/look8.jpg', 
+        steps: [
+          { 
+            title: 'Paso 1: Preparación', 
+            description: 'Primer Maybelline Super Stay para duración: masaje para adherencia en piel.', 
+            images: ['images/steps/step1_look8.jpg', 'images/steps/step1_look8_alt.jpg']
+          },
+          { 
+            title: 'Paso 2: Base', 
+            description: 'Essence Glow Primer con base para glow pastel: brocha para uniforme.', 
+            images: ['images/steps/step2_look8.jpg', 'images/steps/step2_look8_alt.jpg']
+          },
+          { 
+            title: 'Paso 3: Contorno', 
+            description: 'Maybelline Contour Kit: sutil para estructura glam.', 
+            images: ['images/steps/step3_look8.jpg', 'images/steps/step3_look8_alt.jpg']
+          },
+          { 
+            title: 'Paso 4: Ojos', 
+            description: 'Essence Palette pasteles con liner Maybelline para alas suaves.', 
+            images: ['images/steps/step4_look8.jpg', 'images/steps/step4_look8_alt.jpg']
+          },
+          { 
+            title: 'Paso 5: Labios', 
+            description: 'Maybelline Vinyl Ink en pastel: brillante para fiesta.', 
+            images: ['images/steps/step5_look8.jpg', 'images/steps/step5_look8_alt.jpg']
+          }
+        ], 
+        products: [
+          { name: 'Maybelline Super Stay Skin Tint (Primer)', tooltip: 'Primer para un look glam de larga duración.' },
+          { name: 'Essence Glow Serum Primer (Primer)', tooltip: 'Primer para un brillo pastel en fiestas.' },
+          { name: 'Maybelline Fit Me Contour Kit (Contorno)', tooltip: 'Contorno para un look esculpido y festivo.' },
+          { name: 'Essence Eyeshadow Palette (Pastel Vibes) (Sombras)', tooltip: 'Sombras pasteles para un look glam suave.' },
+          { name: 'Maybelline Super Stay Vinyl Ink (Pastel) (Labial)', tooltip: 'Labial pastel brillante para eventos nocturnos.' }
+        ]
+      },
+      { 
+        id: 9, 
+        style: 'artístico', 
+        occasion: 'boda', 
+        color: 'neutros', 
+        title: 'Look Artístico de Boda', 
+        image: 'images/look9.jpg', 
+        steps: [
+          { 
+            title: 'Paso 1: Preparación', 
+            description: 'Essence Glow Primer para canvas neutro artístico.', 
+            images: ['images/steps/step1_look9.jpg', 'images/steps/step1_look9_alt.jpg']
+          },
+          { 
+            title: 'Paso 2: Base', 
+            description: 'Maybelline Matte Foundation para precisión.', 
+            images: ['images/steps/step2_look9.jpg', 'images/steps/step2_look9_alt.jpg']
+          },
+          { 
+            title: 'Paso 3: Ojos', 
+            description: 'Sombras Essence neutras con gráficos Maybelline liner.', 
+            images: ['images/steps/step3_look9.jpg', 'images/steps/step3_look9_alt.jpg']
+          },
+          { 
+            title: 'Paso 4: Delineado', 
+            description: 'Líneas audaces pero elegantes para boda.', 
+            images: ['images/steps/step4_look9.jpg', 'images/steps/step4_look9_alt.jpg']
+          },
+          { 
+            title: 'Paso 5: Labios', 
+            description: 'Gloss Essence neutro para toque artístico.', 
+            images: ['images/steps/step5_look9.jpg', 'images/steps/step5_look9_alt.jpg']
+          }
+        ], 
+        products: [
+          { name: 'Essence Glow Serum Primer (Primer)', tooltip: 'Primer para un canvas artístico y duradero.' },
+          { name: 'Maybelline Fit Me Matte Foundation (Base)', tooltip: 'Base mate para un look artístico preciso.' },
+          { name: 'Essence Eyeshadow Palette (Neutral Art) (Sombras)', tooltip: 'Sombras neutras para un look artístico elegante.' },
+          { name: 'Maybelline Tattoo Studio Ink (Delineador)', tooltip: 'Delineador para líneas gráficas en bodas.' },
+          { name: 'Essence Juicy Bomb Gloss (Neutro) (Gloss)', tooltip: 'Gloss neutro para un toque artístico sutil.' }
+        ]
+      }
+    ];
+
+    const gallery = document.getElementById('gallery');
+    const tutorialSection = document.getElementById('tutorial');
+    const tutorialTitle = document.getElementById('tutorialTitle');
+    const stepsDiv = document.getElementById('steps');
+    const productsUl = document.getElementById('products');
+    const backToGallery = document.getElementById('backToGallery');
+    const downloadPDF = document.getElementById('downloadPDF');
+    const styleFilter = document.getElementById('styleFilter');
+    const occasionFilter = document.getElementById('occasionFilter');
+    const colorFilter = document.getElementById('colorFilter');
+
+    function renderGallery(filteredLooks) {
+      gallery.innerHTML = filteredLooks.map(look => `
+        <div class="bg-white shadow-lg rounded-lg overflow-hidden cursor-pointer" onclick="showTutorial(${look.id})">
+          <img src="${look.image}" alt="${look.title}" class="w-full h-48 object-cover">
+          <div class="p-4">
+            <h3 class="text-lg font-semibold text-blue-700">${look.title}</h3>
+            <p class="text-gray-600">Estilo: ${look.style} | Ocasión: ${look.occasion} | Colores: ${look.color}</p>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function showTutorial(lookId) {
+      const look = looks.find(l => l.id === lookId);
+      gallery.classList.add('hidden');
+      tutorialSection.classList.remove('hidden');
+      tutorialTitle.textContent = look.title;
+      stepsDiv.innerHTML = look.steps.map((step, index) => `
+        <details class="border-b border-blue-200">
+          <summary class="font-semibold text-lg text-blue-600 py-2 cursor-pointer hover:text-blue-800">${step.title}</summary>
+          <div class="p-4">
+            <div class="swiper-container step-swiper-${index}">
+              <div class="swiper-wrapper">
+                ${step.images.map(img => `
+                  <div class="swiper-slide">
+                    <img src="${img}" alt="${step.title}" class="w-full sm:w-1/3 h-32 object-cover rounded mx-auto">
+                  </div>
+                `).join('')}
+              </div>
+              <div class="swiper-button-prev"></div>
+              <div class="swiper-button-next"></div>
+            </div>
+            <p class="text-gray-700 mt-4">${step.description}</p>
+          </div>
+        </details>
+      `).join('');
+      productsUl.innerHTML = look.products.map(product => `
+        <li class="tooltip">${product.name}
+          <span class="tooltip-text">${product.tooltip}</span>
+        </li>
+      `).join('');
+
+      // Inicializar Swiper para cada paso
+      document.querySelectorAll('.swiper-container').forEach((container, idx) => {
+        new Swiper(`.step-swiper-${idx}`, {
+          loop: true,
+          navigation: {
+            nextEl: `.step-swiper-${idx} .swiper-button-next`,
+            prevEl: `.step-swiper-${idx} .swiper-button-prev`,
+          },
+          slidesPerView: 1,
+          spaceBetween: 10,
+        });
+      });
+
+      // Añadir funcionalidad para cerrar otros detalles al abrir uno
+      const detailsElements = stepsDiv.querySelectorAll('details');
+      detailsElements.forEach(detail => {
+        detail.addEventListener('toggle', () => {
+          if (detail.open) {
+            detailsElements.forEach(otherDetail => {
+              if (otherDetail !== detail && otherDetail.open) {
+                otherDetail.open = false;
+              }
+            });
+          }
+        });
+      });
+
+      // Generar PDF
+      downloadPDF.onclick = () => {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF();
+        let yOffset = 20;
+        doc.setFontSize(18);
+        doc.text(look.title, 20, yOffset);
+        yOffset += 10;
+        doc.setFontSize(12);
+        look.steps.forEach((step, idx) => {
+          doc.text(`${step.title}:`, 20, yOffset);
+          yOffset += 6;
+          doc.text(step.description, 20, yOffset, { maxWidth: 160 });
+          yOffset += doc.splitTextToSize(step.description, 160).length * 6 + 10;
+        });
+        yOffset += 10;
+        doc.text('Productos Recomendados:', 20, yOffset);
+        yOffset += 6;
+        look.products.forEach(product => {
+          doc.text(`- ${product.name}`, 20, yOffset);
+          yOffset += 6;
+        });
+        doc.save(`${look.title}.pdf`);
+      };
+    }
+
+    backToGallery.addEventListener('click', () => {
+      gallery.classList.remove('hidden');
+      tutorialSection.classList.add('hidden');
+    });
+
+    function filterLooks() {
+      const style = styleFilter.value;
+      const occasion = occasionFilter.value;
+      const color = colorFilter.value;
+
+      const filteredLooks = looks.filter(look => 
+        (style === 'all' || look.style === style) &&
+        (occasion === 'all' || look.occasion === occasion) &&
+        (color === 'all' || look.color === color)
+      );
+
+      renderGallery(filteredLooks);
+    }
+
+    styleFilter.addEventListener('change', filterLooks);
+    occasionFilter.addEventListener('change', filterLooks);
+    colorFilter.addEventListener('change', filterLooks);
+
+    // Render inicial
+    renderGallery(looks);
+  </script>
+</body>
+</html>
